@@ -31,6 +31,9 @@ def set_log_lvl_from_args(argv):
 
 def validate_args(args: argparse.Namespace, logger: logging.Logger) -> argparse.Namespace:
 
+    if args.command != "profile":
+        return args
+
     has_fastq = any(
         map(
             lambda x: x is not None,
@@ -133,21 +136,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="Format of the annotation database.",
     )
 
-    # ap.add_argument(
-    #     "--db_coordinates",
-    #     type=str,
-    #     default="bed",
-    #     choices=("bed", "hmmer"),
-    #     help="Coordinate format for text-based annotation databases. bed=[start, end), hmmer=[start, end]"
-    # )
-
-    # ap.add_argument(
-    #     "--db_separator",
-    #     type=str,
-    #     default="\t",
-    #     help="Separator-character for the annotation database file Default: '\\t'."
-    # )
-
     profile_ap.add_argument(
             "--bam",
             type=str,
@@ -175,14 +163,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     # only relevant with alignment input
-    ap.add_argument(
+    profile_ap.add_argument(
         "--import_readcounts",
         type=int,
         help="Import externally derived readcounts to allow readcount-based normalisation for prefiltered bam files.",
     )
 
     # only relevant with alignment input; orphan reads will not have flag 0x1 set
-    ap.add_argument(
+    profile_ap.add_argument(
         "--unmarked_orphans",
         action="store_true",
         help="Ensure that alignments from unmarked orphan reads (from preprocessing) are properly accounted for.",
