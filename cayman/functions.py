@@ -3,7 +3,6 @@
 """ module docstring """
 import logging
 import pathlib
-import errno
 
 # pylint: disable=W0611
 from gqlib.db.db_import import SmallDatabaseImporter
@@ -165,21 +164,29 @@ def run_proteome_annotation(args):
     )
     logger.info("Reading sequences...")
     seqs = Sequences.read_sequences_from_file(path=args.proteins)
-    
-    logger.info("Loading Tresholds...")
-    tresholds = ThresholdTable.load(args.cutoffs)
+
+    logger.info("Loading Thresholds...")
+    thresholds = ThresholdTable.load(args.cutoffs)
 
     logger.info("Annotating sequences (can take a few minutes; be patient)")
     results = annotator.annotate(
         sequences=seqs.sequences,
         threads=args.threads,
-        blacklist=tresholds.hmms_which_will_be_skipped,
+        blacklist=thresholds.hmms_which_will_be_skipped, # TODO
     )
-    logger.info("Filtering and merging annotations over folds")
-    annotations_filtered = annotator.curate_annotations(
-        thresholds=tresholds,
-        cazy_results=results,
-    )
-    annotations_filtered.to_csv(args.output_file, index=False)
+    if results is None:
+        logger.info("No CAZyme HMM hits found!")
+
+        # Write an empty file with just the header instead.
+        with open(args.output_file) as f:
+            f.write("hmm,sequenceID,start,end,pvalue,family,familyType,fold")
+
+    else:
+        logger.info("Filtering and merging annotations over folds")
+        annotations_filtered = annotator.curate_annotations(
+            thresholds=thresholds,
+            cazy_results=results,
+        )
+        annotations_filtered.to_csv(args.output_file, index=False)
 
     return 0
