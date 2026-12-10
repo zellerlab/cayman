@@ -61,7 +61,6 @@ Cayman can be run from the command line as follows:
 
 ```bash
 cayman profile \
-  <input_options> \
   </path/to/annotation_db> \
   [--bwa_index </path/to/bwa_index>] \
   [--out_prefix <prefix>] \
@@ -76,6 +75,10 @@ cayman profile \
 * `</path/to/annotation_db>` is the path to a 4-column text file containing the reference domain annotation. (using the bed4 format: contig,start,end,domain-type). This contains all the CAZy domain annotations for all ORFs in our gene catalog.
 
 ### Parameters for fastQ input
+
+* `</path/to/annotation_db>` is the path to a file with CAZy domain annotations for the ORFs in the used gene catalogue. This can either be a CSV file containing the reference domain annotation as obtained from [Zenodo](https://zenodo.org/records/10473258/files/gene_catalogue_annotations.zip). Alternatively, the annotation can be provided as a BED4 file (4-column text file: contig,start-1,end,domain-type).
+
+* `</path/to/bwa_index>` refers to the path to the gene catalog bwa index.
 
 * `<input_options>`
 
