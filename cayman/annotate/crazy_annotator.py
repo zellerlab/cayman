@@ -5,7 +5,7 @@ import os
 import logging
 import itertools
 import collections
-from typing import IO, List, Iterable, Optional, Iterator, Literal
+from typing import IO, List, Iterable, Optional, Iterator, Literal, BinaryIO, AnyStr
 from pathlib import Path
 from statistics import geometric_mean
 
@@ -14,11 +14,6 @@ import numpy as np
 import polars
 import pyhmmer
 from pyhmmer.hmmer import hmmsearch
-
-# from tqdm import tqdm
-
-
-alphabet = pyhmmer.easel.Alphabet.amino()
 
 logger = logging.getLogger(__name__)
 
@@ -35,20 +30,30 @@ def is_parquet_file(path: Path) -> bool:
 
 
 class Sequences:
-    def __init__(self, sequences: pyhmmer.easel.SequenceBlock):
+    def __init__(self, sequences: pyhmmer.easel.DigitalSequenceBlock):
+        # indexed builds a name to sequence mapping and fails if there are duplicates
+        self.index = sequences.indexed
         self.sequences = sequences
 
-    @ classmethod
-    def read_sequences_from_file(self, path, digital = True) -> Sequences:
+    def __len__(self) -> int:
+        return len(self.index)
+
+    @classmethod
+    def read_sequences_from_file(
+        cls,
+        path: AnyStr | os.PathLike[AnyStr] | BinaryIO,
+        format: str | None = None,
+    ) -> Sequences:
         """
         Read sequences from file and store them in the attribute sequences
         :param path: path to the sequence file
-        :return: None
+        :return: Sequences
         """
         with pyhmmer.easel.SequenceFile(
             path,
-            digital=digital,
-            alphabet=alphabet,
+            format=format,
+            digital=True,
+            alphabet=pyhmmer.easel.Alphabet.amino(),
         ) as f:
             return Sequences(f.read_block())
 
@@ -147,10 +152,7 @@ class CazyAnnotator:
         hmms: Iterable[pyhmmer.plan7.HMM],
     ):
         self.hmms = hmms
-        # self.annotations_by_family_and_fold = []
-        # self.annotations_by_family_and_fold_filtered =  []
-        # self.annotations_filtered = None
-        self.background = pyhmmer.plan7.Background(alphabet)
+        self.background = pyhmmer.plan7.Background(pyhmmer.easel.Alphabet.amino())
 
     @staticmethod
     def _annotate(
@@ -160,12 +162,20 @@ class CazyAnnotator:
         blacklist: Optional[List[str]] = None, # List of hmm names to skip
     ) -> Iterator[CazyHit]:
 
+        hmms = iter(hmms)
         if blacklist is not None:
             hmms = (
                 hmm
                 for hmm in hmms
                 if hmm.name not in blacklist
             )
+
+        try:
+            first_hmm = next(hmms)
+        except StopIteration:
+            raise ValueError("No HMMs available for annotation!")
+
+        hmms = itertools.chain([first_hmm], hmms)
 
         # TODO add a progress bar?
         hmm_hits = hmmsearch(hmms, sequences)
@@ -181,8 +191,6 @@ class CazyAnnotator:
                         # domain.i_evalue, # Do not collect unless you set Z
                         # domain.c_evalue, # Do not collect unless you set DomZ
                     )
-        # TODO why were we calling drop_duplicates? how couuld that happen unless
-        # we have duplicate sequences
 
         # hmm names are only needed to match to the thresholds
         # so once we integrate the thresholds, we dont need the names anymore
@@ -192,7 +200,7 @@ class CazyAnnotator:
             sequences: pyhmmer.easel.SequenceBlock,
             threads: int = 1,
             blacklist: Optional[List[str]] = None, # List of hmm names to skip
-        ) -> CazyResultsTable:
+        ) -> CazyResultsTable | None:
         return CazyResultsTable.create_from_TopHits(
             self._annotate(
                 hmms=self.hmms,
@@ -407,7 +415,6 @@ class CazyAnnotator:
 
     @staticmethod
     def merge_annots(df):
-        #from scipy.stats.mstats import gmean as gmean_old # This import triggers the subnormals warning - let's not get into the details 
         
         # NOTE
         # So conceptually this fn is supposed to execute this paragraph from the paper:
@@ -559,7 +566,7 @@ class CazyResultsTable:
     def create_from_TopHits(
         cls,
         hits: Iterable[CazyHit],
-    ) -> CazyResultsTable:
+    ) -> CazyResultsTable | None:
         tbl_data = collections.defaultdict(list)
         for hit in hits:
             tbl_data["hmm"].append(hit.hmm_name)
@@ -567,6 +574,9 @@ class CazyResultsTable:
             tbl_data["start"].append(hit.start)
             tbl_data["end"].append(hit.end)
             tbl_data["pvalue"].append(hit.pvalue)
+
+        if not tbl_data:
+            return None # report in caller
 
         df = (
             polars.from_dict(
@@ -595,10 +605,7 @@ class CazyResultsTable:
                 on=["family", "fold", "familyType"],
                 how="left",
             )
-            # NOTE i think this code is necessary
-            # but unfortunately my current tests dont actually show the difference
-            # because for all those where we apply the median treshold
-            # they fail the median threshold which is the same as failing agaist null
+            # in case of no cutoff we use the median familty cutoff
             .join(
                 thresholds.familyType_median_cutoffs,
                 on="familyType",
@@ -614,8 +621,8 @@ class CazyResultsTable:
                 ).alias("cutoff")
             )
             .drop("median_cutoff")
-            # filter by fold and family specific pvalue treshold
-            .filter(polars.col("pvalue")<polars.col("cutoff"))
+            # filter by fold and family specific pvalue threshold
+            .filter(polars.col("pvalue")<polars.col("cutoff")) # NOTE the < and not <=!
         )
         return t
 
@@ -653,7 +660,10 @@ class ThresholdTable:
     def _validate(self):
         if isinstance(self.table, polars.DataFrame):
             if self.table.schema != self.schema:
-                raise ValueError(f"Got wrong schema. Expected {self.schema}")
+                raise ValueError(
+                    f"Got wrong schema. Expected {self.schema} "
+                    f"but got {self.table.schema}"
+                )
         else:
             raise TypeError(f"Expected polars DataFrame but got {type(self.table)}")
 
@@ -669,7 +679,7 @@ class ThresholdTable:
     @property
     def hmms_which_will_be_skipped(self) -> List[str]:
         """
-        Identify the HMMs for which only some members of the family have a treshold
+        Identify the HMMs for which only some members of the family have a threshold
         I do this because hits to these hmms will be skipped silently in cayman
         In order to replicate this behaviour,
         it is most efficient to simply never annotate with these hmms in the first place
