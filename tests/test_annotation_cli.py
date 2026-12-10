@@ -1,11 +1,8 @@
 import unittest
 import unittest.mock
-import errno
-import io
 import os
 import sys
 import tempfile
-import shutil
 import logging
 import pickle
 from pathlib import Path

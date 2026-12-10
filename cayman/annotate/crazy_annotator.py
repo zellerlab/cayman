@@ -215,59 +215,7 @@ class CazyAnnotator:
         thresholds: ThresholdTable,
         cazy_results: CazyResultsTable,
     ) -> pd.DataFrame:
-        # # TODO: Clean this code up..
-        # from re import sub
-        
-        # median_cutoffs = pd.read_csv(precomputed_hmm_cutoffs)
-        # median_cutoffs['familyType'] = [sub(r"\d", "", x.replace("_", "")) for x in median_cutoffs['family']]
-        # median_cutoffs = median_cutoffs.groupby('familyType').median(numeric_only=True)['cutoff']
-        # cutoffs_all = pd.read_csv(precomputed_hmm_cutoffs)
-        # family_fold_results_filtered = []
-        # for index, (family_fold_results, hmm_name) in enumerate(
-        #     zip(*self.annotations_by_family_and_fold, strict=True)
-        # ):
-        #     family = hmm_name.split("__")[0]
-        #     familyType = sub(r"\d", "", family).replace('_', '')
-        #     fold = hmm_name.split("fold")[1].split('.mafft')[0]
-        #     #print(family, fold)
-        #     cutoffs_this = cutoffs_all[cutoffs_all['family'] == family]
-        #     cutoffs_this = cutoffs_this[cutoffs_this['fold'] == int(fold)]       
 
-        #     # Exclude empty annotations...
-        #     if family_fold_results.shape[0] == 0:
-        #         continue     
-
-        #     if cutoffs_this.shape[0] != 1:
-        #         #print("Cant find optimal cutoff for {}, presumably because CV didn't happen, presumably because small family.".format(hmm_name))
-        #         if any([True if x == family else False for x in cutoffs_all['family']]):
-        #             # If we have other folds of this family, it's okay
-        #             #print("Ignoring this fold")
-        #             continue
-        #         else:
-        #             # if not, simply take median p-value cutoff
-        #             cutoff = median_cutoffs[familyType]
-        #             #print("Taking median p-value cutoff {}".format(cutoff))
-        #     else:
-        #         cutoff = list(cutoffs_this['cutoff'])[0]
-
-        #     #print(GMGC_annots.head())
-        #     family_fold_results_filtered = family_fold_results[family_fold_results['pvalue'] < cutoff].copy(deep=True)
-        #     family_fold_results_filtered['family'] = family
-        #     family_fold_results_filtered['fold'] = fold
-        #     self.annotations_by_family_and_fold_filtered.append(family_fold_results_filtered)
-        # self.annotations_filtered = pd.concat(self.annotations_by_family_and_fold_filtered)
-        # del self.annotations_by_family_and_fold
-        # del self.annotations_by_family_and_fold_filtered
-        # #self.annotations_filtered = self.annotations_filtered.iloc[:, 1:]
-        # #GMGC_annots_all.drop('pvalue', axis = 1, inplace = True)
-
-        # self.annotations_filtered.rename(columns={'moduleID': 'sequenceID'}, inplace=True)
-
-        # fold_counts = cutoffs_all.groupby('family').count()['fold'].to_frame().rename({'fold' : 'num_folds'}, axis = 'columns')
-        # fold_counts['num_folds'] = [int(x)for x in fold_counts['num_folds']]
-        # annotations_with_fold_counts = pd.merge(self.annotations_filtered, fold_counts, on = 'family', how = 'left')
-        
-        ## TODO did conversion until here....
         annotations_with_fold_counts = cazy_results.apply_thresholds(
             thresholds=thresholds,
         ).to_pandas() # TODO only this line causes the pyarrow dependency
@@ -436,6 +384,15 @@ class CazyAnnotator:
         # instead of a majority vote we will randomly (seeded) select one HMM per fold
         # this avoids a) the performance penalty for running all HMMs
         # b) it avoids the difficulties of merging regions and potentially having to avg
+        # then instead, users can just disentangle overlapping domains (which will
+        # always come from different families), keeping the lowest pvalue
+        # Though for the purposes of substrate annotation, that is not even not needed
+
+        # NOTE the only issue with this is that cayman only keeps an HMM family hit if a
+        # majority of its HMM folds agree (on a per residue basis). Thus it could be 
+        # that if without the majority voting, minority HMMs might pass if they are 
+        # randomly selected through the seed. This majority voting is also harsh for
+        # families with 2 and 4 folds. 2 and 3 folds must agree respectively
 
         # Emulate scipy.stats.mstats.gmean
         def gmean(iterable):
@@ -598,7 +555,9 @@ class CazyResultsTable:
         return CazyResultsTable(df)
 
     def apply_thresholds(self, thresholds: ThresholdTable) -> polars.DataFrame:
-        t = (
+        # NOTE I am returning a DataFrame instead of a CazyResultsTable because the
+        # later merge function needs the num_folds column to be there
+        return (
             self.table
             .join(
                 other=thresholds.table,
@@ -624,7 +583,6 @@ class CazyResultsTable:
             # filter by fold and family specific pvalue threshold
             .filter(polars.col("pvalue")<polars.col("cutoff")) # NOTE the < and not <=!
         )
-        return t
 
 
 class ThresholdTable:
