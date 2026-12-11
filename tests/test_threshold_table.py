@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 import polars
-from polars.testing import assert_frame_equal
+from polars.testing import assert_frame_equal, assert_schema_equal
 
 # on older python versions, we require importlib.resrouces now
 try:
@@ -35,20 +35,25 @@ class Test_ThresholdTable(unittest.TestCase):
 
         schema = {
             'cutoff': polars.Float64,
-            'family': polars.String,
+            'family': polars.Categorical("family"),
             'fold': polars.UInt8,
-            'familyType': polars.String,
-            'num_folds': polars.UInt32,
+            'familyType': polars.Categorical("familyType"),
+            'num_folds': polars.UInt8,
         }
 
-        self.assertDictEqual(thresholds.table.schema, schema)
+        assert_schema_equal(thresholds.table.schema, schema)
 
         family_medians = {
             "familyType": ["AA","CBM","CE","GH","GT","PL"],
             "median_cutoff": [1.3447e-35, 1.3130e-18, 2.5082e-21, 3.9171e-18, 8.3099e-50, 1.0519e-48],
         }
 
-        expected = polars.from_dict(family_medians)
+        expected = (
+            polars.from_dict(family_medians)
+            .with_columns(
+                polars.col("familyType").cast(polars.Categorical("familyType"))
+            )
+        )
         assert_frame_equal(
             expected,
             thresholds.familyType_median_cutoffs,

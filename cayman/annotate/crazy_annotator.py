@@ -463,13 +463,13 @@ class CazyAnnotator:
 class CazyResultsTable:
     schema = polars.Schema(
         {
-            "hmm": polars.String,
-            "sequenceID": polars.String,
+            "hmm": polars.Categorical("hmm"),
+            "sequenceID": polars.Categorical("sequenceID"),
             "start": polars.UInt32,
             "end": polars.UInt32,
             "pvalue": polars.Float64,
-            "family": polars.String,
-            "familyType": polars.String,
+            "family": polars.Categorical("family"),
+            "familyType": polars.Categorical("familyType"),
             "fold": polars.UInt8,
         }
     )
@@ -535,12 +535,12 @@ class CazyResultsTable:
         if not tbl_data:
             return None # report in caller
 
-        df = (
-            polars.from_dict(
-                data=tbl_data,
-                schema_overrides=cls.schema
-            )
-            # Process hmm name into family, familyType and fold columns
+        results = polars.from_dict(data=tbl_data,schema_overrides=cls.schema)
+
+        hmms = (
+            results.select("hmm")
+            .unique()
+            .with_columns(polars.col("hmm").cast(polars.String))
             .with_columns(
                 polars.col("hmm").str.extract(r"^(.*?)__", 1).alias("family"),
                 polars.col("hmm").str
@@ -548,10 +548,24 @@ class CazyResultsTable:
                 .cast(polars.UInt8)
                 .alias("fold")
             )
+            # Process hmm name into family, familyType and fold columns
             .with_columns(
                 polars.col("family").str.replace_all(r"[_\d]", "").alias("familyType")
+                .cast(polars.Categorical("familyType")),
+                polars.col("family").cast(polars.Categorical("family")),
+                polars.col("hmm").cast(polars.Categorical("hmm")),
             )
         )
+
+        df = (
+            results
+            .join(
+                other=hmms,
+                on="hmm",
+                how="left",
+            )
+        )
+
         return CazyResultsTable(df)
 
     def apply_thresholds(self, thresholds: ThresholdTable) -> polars.DataFrame:
@@ -586,7 +600,7 @@ class CazyResultsTable:
 
 
 class ThresholdTable:
-    schema = polars.Schema(
+    _load_schema = polars.Schema(
         {
             # "Unnamed: 0": polars.UInt32,
             "cutoff": polars.Float64,
@@ -595,6 +609,16 @@ class ThresholdTable:
             # "Ps": polars.UInt32,
             "family": polars.String,
             "fold": polars.UInt8,
+        }
+    )
+
+    schema = polars.Schema(
+        {
+            "cutoff": polars.Float64,
+            "family": polars.Categorical("family"),
+            "fold": polars.UInt8,
+            "familyType": polars.Categorical("familyType"),
+            "num_folds": polars.UInt8,
         }
     )
     # NOTE that the cutoffs v3 table includes useless columns
@@ -612,8 +636,8 @@ class ThresholdTable:
                 "fold",
             ]
         )
-        self._validate()
         self._preprocess() # TODO this is all unnecessary and can be saved in the tbl
+        self._validate()
 
     def _validate(self):
         if isinstance(self.table, polars.DataFrame):
@@ -628,9 +652,13 @@ class ThresholdTable:
     @classmethod
     def load(cls, file: str | Path) -> ThresholdTable:
         if is_parquet_file(Path(file)):
-            tbl = polars.read_parquet(file)
+            tbl = polars.read_parquet(file, columns=cls._load_schema.names())
         else:
-            tbl = polars.read_csv(file, separator=",", schema_overrides=cls.schema)
+            tbl = polars.read_csv(
+                file,
+                columns=cls._load_schema.names(),
+                schema_overrides=cls._load_schema,
+            )
 
         return ThresholdTable(tbl)
 
@@ -694,7 +722,7 @@ class ThresholdTable:
             self.table
             .group_by("family")
             .agg(
-                polars.col("fold").len().alias("num_folds"),
+                polars.col("fold").len().alias("num_folds").cast(polars.UInt8),
             )
         )
         self.table = (
@@ -704,10 +732,14 @@ class ThresholdTable:
                 # we keep only the letters
                 .str.replace_all(r"[_\d]", "") # remove underscores and digits
                 .alias("familyType")
+                .cast(dtype=polars.Categorical("familyType")),
             )
             .join(
                 other=counts,
                 how="left",
                 on="family",
+            )
+            .with_columns(
+                polars.col("family").cast(dtype=polars.Categorical("family"))
             )
         )
