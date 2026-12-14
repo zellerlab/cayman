@@ -9,11 +9,18 @@ from typing import IO, List, Iterable, Optional, Iterator, Literal, BinaryIO, An
 from pathlib import Path
 from statistics import geometric_mean
 
+try:
+    from importlib.resources import files as resource_files
+except ImportError:
+    from importlib_resources import files as resource_files  # type: ignore
+
 import pandas as pd
 import numpy as np
 import polars
 import pyhmmer
 from pyhmmer.hmmer import hmmsearch
+
+from . import data
 
 logger = logging.getLogger(__name__)
 
@@ -802,7 +809,13 @@ class SubstrateTables:
         )
 
     @classmethod
-    def load(cls, file: str | Path) -> SubstrateTables:
+    def load(cls, file: str | Path | None = None) -> SubstrateTables:
+        if file is None:
+            file = Path(
+                resource_files(data)  # ty:ignore[invalid-argument-type]
+                .joinpath("cazy_substrate_annotations.parquet")
+            ).resolve()
+
         if is_parquet_file(Path(file)):
             tbl = polars.read_parquet(file, columns=cls._load_schema.names())
         else:
