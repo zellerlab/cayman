@@ -170,15 +170,15 @@ class Test_CazyAnnotator(unittest.TestCase):
         )
 
         if results is not None:
-            annotated_results = results.annotate_substrate(
-                substrate_table=substates,
+            annotated_results = substates.annotate_substrate(
+                table=results.table,
                 level="family",
             ).filter(polars.col("glycan_annotation").is_not_null())
 
             self.assertEqual(annotated_results.height, 405)
 
-            annotated_results = results.annotate_substrate(
-                substrate_table=substates,
+            annotated_results = substates.annotate_substrate(
+                table=results.table,
                 level="subfamily",
             ).filter(polars.col("glycan_annotation").is_not_null())
 

@@ -601,38 +601,6 @@ class CazyResultsTable:
             .filter(polars.col("pvalue")<polars.col("cutoff")) # NOTE the < and not <=!
         )
 
-    def annotate_substrate(
-        self,
-        substrate_table: SubstrateTables,
-        level: Literal["family", "subfamily"],
-        annotation: Literal[
-            "function_at_destination_1", "function_at_destination_2",
-            "function_at_destination_3", "glycan_annotation", "dbCAN3_substrate"
-        ] = "glycan_annotation",
-    ) -> polars.DataFrame:
-
-        if level == "family":
-            substrates = substrate_table.family_table
-            t = self.table.with_columns(
-                polars.col("family").cast(polars.String)
-                .str.split("_").list.first().alias("_family")
-                .cast(polars.Categorical("family"))
-            )
-        elif level == "subfamily":
-            substrates = substrate_table.subfamily_table
-            t = self.table.with_columns(polars.col("family").alias("_family"))
-
-        return (
-            t
-            .join(
-                other=substrates.select(["family", annotation]),
-                left_on="_family",
-                right_on="family",
-                how="left",
-            )
-            .drop("_family")
-        )
-
 
 class ThresholdTable:
     _load_schema = polars.Schema(
@@ -840,3 +808,37 @@ class SubstrateTables:
         else:
             raise ValueError("Expected substrate table in parquet format.")
         return SubstrateTables(tbl)
+
+    def annotate_substrate(
+        self,
+        table: polars.DataFrame,
+        level: Literal["family", "subfamily"],
+    ) -> polars.DataFrame:
+
+        if "family" not in table.columns:
+            raise ValueError("Expecting input table to contain HMM 'family' column")
+
+        if level == "family":
+            substrates = self.family_table
+            t = table.with_columns(
+                polars.col("family").cast(polars.String)
+                .str.split("_").list.first().alias("_family")
+                .cast(polars.Categorical("family"))
+            )
+        elif level == "subfamily":
+            substrates = self.subfamily_table
+            t = table.with_columns(polars.col("family").alias("_family"))
+        else:
+            raise ValueError(
+                f"Unexpected substrate annotation level {level}. Pick 'family' or 'subfamily'")
+
+        return (
+            t
+            .join(
+                other=substrates,
+                left_on="_family",
+                right_on="family",
+                how="left",
+            )
+            .drop("_family")
+        )
