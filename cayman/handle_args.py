@@ -5,6 +5,8 @@ import argparse
 import logging
 import textwrap
 
+from typing import Literal
+
 from . import __version__
 from . import __toolname__
 from .functions import run_profile, run_proteome_annotation
@@ -98,7 +100,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--output_file", "-o", type=str, default="cazy_annotations.csv"
     )
     annotate_proteome_ap.add_argument(
-        "--seed", "-s", type=int, default=42,
+        "--annotate-substrates",
+        choices=["family", "subfamily"],
+        default=None,
+        help="If set, add substrate annotations at the specified level",
     )
     annotate_proteome_ap.add_argument(
         "--threads", "-t", type=int, default=1, help="Number of CPU threads for HMM annotation"

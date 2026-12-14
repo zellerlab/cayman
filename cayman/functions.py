@@ -4,13 +4,20 @@
 import logging
 import pathlib
 
+try:
+    from importlib.resources import files as resource_files
+except ImportError:
+    from importlib_resources import files as resource_files  # type: ignore
+
 # pylint: disable=W0611
+import polars
 from gqlib.db.db_import import SmallDatabaseImporter
 from gqlib.profilers import RegionQuantifier
 from gqlib.runners.alignment_runner import BwaMemRunner
 from gqlib.ui.validation import check_bwa_index, check_input_reads
 
-from .annotate.crazy_annotator import CazyAnnotator, HMMLoader, Sequences, ThresholdTable
+from . import annotate
+from .annotate.crazy_annotator import CazyAnnotator, HMMLoader, Sequences, ThresholdTable, SubstrateTables
 
 
 logger = logging.getLogger(__name__)
@@ -187,6 +194,21 @@ def run_proteome_annotation(args):
             thresholds=thresholds,
             cazy_results=results,
         )
-        annotations_filtered.to_csv(args.output_file, index=False)
+
+    if args.annotate_substrates is not None:
+        substrate_file = pathlib.Path(
+            resource_files(annotate.data)  # ty:ignore[invalid-argument-type]
+            .joinpath("cazy_substrate_annotations.parquet")
+        ).resolve()
+        
+        annotations_filtered = (
+            SubstrateTables.load(substrate_file)
+            .annotate_substrate(
+                table=polars.from_pandas(annotations_filtered),
+                level=args.annotate_substrates,
+            )
+        ).to_pandas()
+
+    annotations_filtered.to_csv(args.output_file, index=False)
 
     return 0

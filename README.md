@@ -160,7 +160,7 @@ cayman annotate_proteome \
 ```
 ### Optional parameters
 
-* `--seed` Default 42. Determines which HMM from which fold gets used for annotation.
+* `--annotate-substrates` Either `family` or `subfamily` to add substrate annotations based on the HMM family or subfamily respectively. Default None.
 
 
 
