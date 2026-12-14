@@ -12,7 +12,8 @@ except ImportError:
 import polars
 from polars.testing import assert_frame_equal
 
-from cayman.annotate.crazy_annotator import ThresholdTable, HMMLoader, CazyAnnotator, Sequences, CazyResultsTable
+import cayman.annotate.data
+from cayman.annotate.crazy_annotator import ThresholdTable, HMMLoader, CazyAnnotator, Sequences, CazyResultsTable, SubstrateTables
 from . import test_data
 
 
@@ -50,6 +51,13 @@ class Test_CazyAnnotator(unittest.TestCase):
         cls.hmm_file = Path(
             resource_files(test_data).joinpath("hmms_bin", "cayman.v3.h3m")  # ty:ignore[invalid-argument-type]
         ).resolve()
+
+        cls.substrate_file = str(
+            Path(
+                resource_files(cayman.annotate.data)  # ty:ignore[invalid-argument-type]
+                .joinpath("cazy_substrate_annotations.parquet")
+            ).resolve()
+        )
 
     @classmethod
     def tearDownClass(cls):
@@ -144,3 +152,39 @@ class Test_CazyAnnotator(unittest.TestCase):
             check_column_order=False,
             check_exact=False, rel_tol=1e-5,
         )
+
+    def test_substrate_annotation(self):
+        """
+        This test is here to demonstrate that silently dropping hmms without
+        thresholds is not a good design choice
+        """
+        annotator = CazyAnnotator(
+            hmms=list(HMMLoader.read_hmms(hmmdb_path=self.hmm_file))
+        )
+        seqs = Sequences.read_sequences_from_file(path=self.seq_file)
+        substates = SubstrateTables.load(self.substrate_file)
+
+        results = annotator.annotate(
+            sequences=seqs.sequences,
+            threads=len(os.sched_getaffinity(0)),
+        )
+
+        if results is not None:
+            annotated_results = results.annotate_substrate(
+                substrate_table=substates,
+                level="family",
+                kingdom="Bacteria",
+            ).filter(polars.col("glycan_annotation").is_not_null())
+
+            self.assertEqual(annotated_results.height, 405)
+
+            annotated_results = results.annotate_substrate(
+                substrate_table=substates,
+                level="subfamily",
+                kingdom="Bacteria",
+            ).filter(polars.col("glycan_annotation").is_not_null())
+
+            self.assertEqual(annotated_results.height, 38)
+
+        else:
+            raise ValueError("Should have gotten results from the annotation!")

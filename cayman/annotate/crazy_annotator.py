@@ -1,4 +1,6 @@
 from __future__ import annotations
+from multiprocessing import Value
+from sqlalchemy.schema import CreateColumn
 from dataclasses import dataclass
 
 import os
@@ -542,6 +544,9 @@ class CazyResultsTable:
             .unique()
             .with_columns(polars.col("hmm").cast(polars.String))
             .with_columns(
+                # GH13_1__GH13_1__fold1.mafft   -> GH13_1
+                # GH13__GH13__fold5.mafft       -> GH13
+                # family is something with a pattern like GH13 or GH13_1
                 polars.col("hmm").str.extract(r"^(.*?)__", 1).alias("family"),
                 polars.col("hmm").str
                 .extract(r"fold(\d+)", 1) # capture digits after "fold"
@@ -596,6 +601,52 @@ class CazyResultsTable:
             .drop("median_cutoff")
             # filter by fold and family specific pvalue threshold
             .filter(polars.col("pvalue")<polars.col("cutoff")) # NOTE the < and not <=!
+        )
+
+    def annotate_substrate(
+        self,
+        substrate_table: SubstrateTables,
+        level: Literal["family", "subfamily"],
+        kingdom: Literal["Algae", "Animal", "Bacteria", "Fungi", "Plant"],
+        annotation: Literal[
+            "function_at_destination_1", "function_at_destination_2",
+            "function_at_destination_3", "glycan_annotation", "dbCAN3_substrate"
+        ] = "glycan_annotation",
+    ) -> polars.DataFrame:
+
+        if level == "family":
+            substrates = substrate_table.family_table
+            t = self.table.with_columns(
+                polars.col("family").cast(polars.String)
+                .str.split("_").list.first().alias("_family")
+                .cast(polars.Categorical("family"))
+            )
+        elif level == "subfamily":
+            substrates = substrate_table.subfamily_table
+            t = self.table.with_columns(polars.col("family").alias("_family"))
+
+        allowed = ["Algae", "Animal", "Bacteria", "Fungi", "Plant"]
+        if kingdom in allowed:
+            substrates = (
+                substrates
+                .filter(polars.col("kingdom")==kingdom)
+            )
+        elif kingdom == "all":
+            pass
+        else:
+            raise ValueError(
+                f"Got kingdom {kingdom}. Must be one of {allowed} or 'all'"
+            )
+
+        return (
+            t
+            .join(
+                other=substrates.select(["family", annotation]),
+                left_on="_family",
+                right_on="family",
+                how="left",
+            )
+            .drop("_family")
         )
 
 
@@ -743,3 +794,66 @@ class ThresholdTable:
                 polars.col("family").cast(dtype=polars.Categorical("family"))
             )
         )
+
+
+class SubstrateTables:
+    _load_schema = polars.Schema(
+        {
+            "kingdom": polars.String,
+            "function_in_kingdom": polars.List(polars.String),
+            "function_at_destination_1": polars.List(polars.String),
+            "function_at_destination_2": polars.List(polars.String),
+            "function_at_destination_3": polars.List(polars.String),
+            "Family": polars.String,
+            "Subfamily": polars.String,
+            "description": polars.String,
+            "glycan_annotation": polars.List(polars.String),
+            "dbCAN3_substrate": polars.List(polars.String),
+            "agreement": polars.String,
+            "comments": polars.String,
+        }
+    )
+
+    schema = polars.Schema(
+        {
+            "Family": polars.Categorical("family"),
+            "Subfamily": polars.Categorical("family"),
+            "kingdom":  polars.Categorical("kingdom"),
+            "function_at_destination_1":  polars.List(polars.Categorical("function_at_destination_1")),
+            "function_at_destination_2":  polars.List(polars.Categorical("function_at_destination_2")),
+            "function_at_destination_3":  polars.List(polars.Categorical("function_at_destination_3")),
+            "glycan_annotation":  polars.List(polars.Categorical("glycan_annotation")),
+            "dbCAN3_substrate":  polars.List(polars.Categorical("dbCAN3_substrate")),
+        }
+    )
+    # NOTE that the cutoffs v3 table includes useless columns
+    # that we never ever use anyway. I just skip them to keep the code clean
+
+    def __init__(self, table: polars.DataFrame):
+        t = table.select(self.schema.names()).cast(dtypes=self.schema)
+
+        if isinstance(t, polars.DataFrame):
+            if t.schema != self.schema:
+                raise ValueError(
+                    f"Got wrong schema. Expected {self.schema} "
+                    f"but got {t.schema}"
+                )
+        else:
+            raise TypeError(f"Expected polars DataFrame but got {type(t)}")
+
+        self.family_table = (
+            t.filter(polars.col("Family")==polars.col("Subfamily")).drop("Family")
+            .rename({"Subfamily": "family"})
+        )
+        self.subfamily_table = (
+            t.filter(polars.col("Family")!=polars.col("Subfamily")).drop("Family")
+            .rename({"Subfamily": "family"})
+        )
+
+    @classmethod
+    def load(cls, file: str | Path) -> SubstrateTables:
+        if is_parquet_file(Path(file)):
+            tbl = polars.read_parquet(file, columns=cls._load_schema.names())
+        else:
+            raise ValueError("Expected substrate table in parquet format.")
+        return SubstrateTables(tbl)
