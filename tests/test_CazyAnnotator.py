@@ -11,6 +11,7 @@ except ImportError:
 
 import polars
 from polars.testing import assert_frame_equal
+from rich.console import Console
 
 import cayman.annotate.data
 from cayman.annotate.crazy_annotator import ThresholdTable, HMMLoader, CazyAnnotator, Sequences, CazyResultsTable, SubstrateTables
@@ -59,6 +60,8 @@ class Test_CazyAnnotator(unittest.TestCase):
             ).resolve()
         )
 
+        cls.console = Console(quiet=True)
+
     @classmethod
     def tearDownClass(cls):
         cls.temp_dir.cleanup()
@@ -72,6 +75,7 @@ class Test_CazyAnnotator(unittest.TestCase):
         full_results = annotator.annotate(
             sequences=seqs.sequences,
             threads=len(os.sched_getaffinity(0)),
+            console=self.console,
         )
         self.assertIsNotNone(full_results)
         self.assertEqual(full_results.table.height, 420)
@@ -80,6 +84,7 @@ class Test_CazyAnnotator(unittest.TestCase):
             annotator.annotate(
                 sequences=seqs.sequences,
                 threads=len(os.sched_getaffinity(0)),
+                console=self.console,
             )
 
     def test_blacklisting_hmms_without_threshold(self):
@@ -96,12 +101,14 @@ class Test_CazyAnnotator(unittest.TestCase):
         blacklist_results = annotator.annotate(
             sequences=seqs.sequences,
             threads=len(os.sched_getaffinity(0)),
-            blacklist=thresholds.hmms_which_will_be_skipped, # TODO
+            blacklist=thresholds.hmms_which_will_be_skipped,
+            console=self.console,
         )
 
         full_results = annotator.annotate(
             sequences=seqs.sequences,
             threads=len(os.sched_getaffinity(0)),
+            console=self.console,
         )
 
         missed_hmms = (
@@ -167,6 +174,7 @@ class Test_CazyAnnotator(unittest.TestCase):
         results = annotator.annotate(
             sequences=seqs.sequences,
             threads=len(os.sched_getaffinity(0)),
+            console=self.console,
         )
 
         if results is not None:

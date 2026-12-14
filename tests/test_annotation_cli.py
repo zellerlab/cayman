@@ -13,6 +13,7 @@ try:
 except ImportError:
     from importlib_resources import files as resource_files  # type: ignore
 
+from rich.console import Console
 import cayman.annotate.crazy_annotator
 from cayman._cli import main
 from . import test_data
@@ -78,7 +79,14 @@ class Test_CLI(unittest.TestCase):
         cls.tempfile.close()
         # shutil.rmtree(Path(tempfile.gettempdir(), "pdbs"))
 
-    def _annotate_mock(self, hmms, sequences, blacklist=None, threads=1):
+    def _annotate_mock(
+        self,
+        hmms,
+        sequences,
+        blacklist=None,
+        threads=1,
+        console=Console(quiet=True),
+    ):
         cache_fn = Path(__file__).parent / "test_data" / "test_hits" / "cazy_hits.pkl"
         cache_fn.parent.mkdir(parents=True, exist_ok=True)
         if not cache_fn.exists():
@@ -88,6 +96,7 @@ class Test_CLI(unittest.TestCase):
                     sequences=sequences,
                     threads=threads,
                     blacklist=blacklist,
+                    console=console,
                 )
             )
             with open(cache_fn, "wb") as f:
@@ -126,7 +135,7 @@ class Test_CLI(unittest.TestCase):
             target="cayman.annotate.crazy_annotator.CazyAnnotator._annotate",
             new=self._annotate_mock,
         ):
-            self.assertEqual(main(self.arguments_normal), 0)
+            self.assertEqual(main(self.substrate_annotation), 0)
         # self.assertEqual(main(self.substrate_annotation), 0)
 
         with open(

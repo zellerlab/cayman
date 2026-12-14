@@ -14,10 +14,12 @@ try:
 except ImportError:
     from importlib_resources import files as resource_files  # type: ignore
 
+import rich.progress
 import pandas as pd
 import numpy as np
 import polars
 import pyhmmer
+from rich.console import Console
 from pyhmmer.hmmer import hmmsearch
 
 from . import data
@@ -167,6 +169,7 @@ class CazyAnnotator:
         sequences: pyhmmer.easel.SequenceBlock,
         threads: int = 1,
         blacklist: Optional[List[str]] = None, # List of hmm names to skip
+        console: rich.console.Console | None = None,
     ) -> Iterator[CazyHit]:
 
         hmms = iter(hmms)
@@ -182,40 +185,71 @@ class CazyAnnotator:
         except StopIteration:
             raise ValueError("No HMMs available for annotation!")
 
-        hmms = itertools.chain([first_hmm], hmms)
+        hmms = list(itertools.chain([first_hmm], hmms))
 
-        # TODO add a progress bar?
-        hmm_hits = hmmsearch(hmms, sequences)
-        for hits in hmm_hits:
-            for hit in hits.reported:
-                for domain in hit.domains.reported:
-                    yield CazyHit(
-                        hmm_name=hits.query.name,
-                        seq_name=hit.name,
-                        start=domain.env_from,
-                        end=domain.env_to,
-                        pvalue=domain.pvalue,
-                        # domain.i_evalue, # Do not collect unless you set Z
-                        # domain.c_evalue, # Do not collect unless you set DomZ
-                    )
+        with rich.progress.Progress(
+            *rich.progress.Progress.get_default_columns(),
+            rich.progress.TimeElapsedColumn(),
+            rich.progress.MofNCompleteColumn(),
+            console=rich.console.Console() if console is None else console,
+        ) as progress:
 
-        # hmm names are only needed to match to the thresholds
-        # so once we integrate the thresholds, we dont need the names anymore
+            task_domains = progress.add_task("Annotating", total=len(hmms))
+            def callback(h, t):
+                progress.update(task_domains, advance=1)
+
+            hmm_hits = hmmsearch(
+                queries=hmms,  # only the hmms in the whitelist
+                sequences=sequences,
+                cpus=threads,
+                callback=callback,
+                # We always keep this fixed to the hmm db size
+                # Z=len(hmms),
+                # bit_cutoffs=bit_cutoffs,
+                # domE is the reporting theshold -
+                # setting it means we are stricter than the inclusion threshold
+                # domE=10,
+            )
+            for hits in hmm_hits:
+                for hit in hits.reported:
+                    for domain in hit.domains.reported:
+                        # TODO
+                        # if domain.pvalue > 0.000645: # the largest pvalue in the cutoffs
+                        #     continue
+
+                        yield CazyHit(
+                            hmm_name=hits.query.name, # ty:ignore[invalid-argument-type]
+                            seq_name=hit.name,
+                            start=domain.env_from,
+                            end=domain.env_to,
+                            pvalue=domain.pvalue,
+                            # domain.i_evalue, # Do not collect unless you set Z
+                            # domain.c_evalue, # Do not collect unless you set DomZ
+                        )
+
+            # hmm names are only needed to match to the thresholds
+            # so once we integrate the thresholds, we dont need the names anymore
 
     def annotate(
             self,
             sequences: pyhmmer.easel.SequenceBlock,
             threads: int = 1,
             blacklist: Optional[List[str]] = None, # List of hmm names to skip
+            console: Console | None = None,
         ) -> CazyResultsTable | None:
-        return CazyResultsTable.create_from_TopHits(
-            self._annotate(
-                hmms=self.hmms,
-                sequences=sequences,
-                threads=threads,
-                blacklist=blacklist,
-            ),
-        )
+
+            if console is None:
+                console = Console()
+
+            return CazyResultsTable.create_from_TopHits(
+                self._annotate(
+                    hmms=self.hmms,
+                    sequences=sequences,
+                    threads=threads,
+                    blacklist=blacklist,
+                    console=console,
+                ),
+            )
 
     def curate_annotations(
         self,
