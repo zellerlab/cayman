@@ -35,7 +35,6 @@ class Test_SubstrateTables(unittest.TestCase):
 
         schema = {
             "family": polars.Categorical("family"),
-            "kingdom": polars.Categorical("kingdom"),
             "function_at_destination_1": polars.List(polars.Categorical("function_at_destination_1")),
             "function_at_destination_2": polars.List(polars.Categorical("function_at_destination_2")),
             "function_at_destination_3": polars.List(polars.Categorical("function_at_destination_3")),

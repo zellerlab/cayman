@@ -173,7 +173,6 @@ class Test_CazyAnnotator(unittest.TestCase):
             annotated_results = results.annotate_substrate(
                 substrate_table=substates,
                 level="family",
-                kingdom="Bacteria",
             ).filter(polars.col("glycan_annotation").is_not_null())
 
             self.assertEqual(annotated_results.height, 405)
@@ -181,10 +180,9 @@ class Test_CazyAnnotator(unittest.TestCase):
             annotated_results = results.annotate_substrate(
                 substrate_table=substates,
                 level="subfamily",
-                kingdom="Bacteria",
             ).filter(polars.col("glycan_annotation").is_not_null())
 
-            self.assertEqual(annotated_results.height, 38)
+            self.assertEqual(annotated_results.height, 395)
 
         else:
             raise ValueError("Should have gotten results from the annotation!")

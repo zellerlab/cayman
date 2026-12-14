@@ -605,7 +605,6 @@ class CazyResultsTable:
         self,
         substrate_table: SubstrateTables,
         level: Literal["family", "subfamily"],
-        kingdom: Literal["Algae", "Animal", "Bacteria", "Fungi", "Plant"],
         annotation: Literal[
             "function_at_destination_1", "function_at_destination_2",
             "function_at_destination_3", "glycan_annotation", "dbCAN3_substrate"
@@ -622,19 +621,6 @@ class CazyResultsTable:
         elif level == "subfamily":
             substrates = substrate_table.subfamily_table
             t = self.table.with_columns(polars.col("family").alias("_family"))
-
-        allowed = ["Algae", "Animal", "Bacteria", "Fungi", "Plant"]
-        if kingdom in allowed:
-            substrates = (
-                substrates
-                .filter(polars.col("kingdom")==kingdom)
-            )
-        elif kingdom == "all":
-            pass
-        else:
-            raise ValueError(
-                f"Got kingdom {kingdom}. Must be one of {allowed} or 'all'"
-            )
 
         return (
             t
@@ -797,8 +783,8 @@ class ThresholdTable:
 class SubstrateTables:
     _load_schema = polars.Schema(
         {
-            "kingdom": polars.String,
-            "function_in_kingdom": polars.List(polars.String),
+            "substrate_origin": polars.String,
+            "function_in_origin": polars.List(polars.String),
             "function_at_destination_1": polars.List(polars.String),
             "function_at_destination_2": polars.List(polars.String),
             "function_at_destination_3": polars.List(polars.String),
@@ -816,7 +802,6 @@ class SubstrateTables:
         {
             "Family": polars.Categorical("family"),
             "Subfamily": polars.Categorical("family"),
-            "kingdom":  polars.Categorical("kingdom"),
             "function_at_destination_1":  polars.List(polars.Categorical("function_at_destination_1")),
             "function_at_destination_2":  polars.List(polars.Categorical("function_at_destination_2")),
             "function_at_destination_3":  polars.List(polars.Categorical("function_at_destination_3")),
