@@ -204,16 +204,16 @@ class CazyAnnotator:
                 cpus=threads,
                 callback=callback,
                 # We always keep this fixed to the hmm db size
-                # Z=len(hmms),
+                Z=len(hmms),
                 # bit_cutoffs=bit_cutoffs,
                 # domE is the reporting theshold -
                 # setting it means we are stricter than the inclusion threshold
-                # domE=10,
+                domE=10,
             )
             for hits in hmm_hits:
                 for hit in hits.reported:
                     for domain in hit.domains.reported:
-                        # TODO
+                        # TODO consider envabling this
                         # if domain.pvalue > 0.000645: # the largest pvalue in the cutoffs
                         #     continue
 
