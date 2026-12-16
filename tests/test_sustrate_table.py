@@ -45,5 +45,5 @@ class Test_SubstrateTables(unittest.TestCase):
         assert_schema_equal(substates.family_table.schema, schema)
         assert_schema_equal(substates.subfamily_table.schema, schema)
 
-        self.assertEqual(substates.subfamily_table.n_unique("family"), 235)
+        self.assertEqual(substates.subfamily_table.n_unique("family"), 501)
         self.assertEqual(substates.family_table.n_unique("family"), 290)

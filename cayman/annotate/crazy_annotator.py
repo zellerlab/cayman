@@ -833,12 +833,23 @@ class SubstrateTables:
         else:
             raise TypeError(f"Expected polars DataFrame but got {type(t)}")
 
+        families_without_subfamilies = (
+            t.group_by("Family").len().filter(polars.col("len")==1)["Family"]
+        )
+
         self.family_table = (
             t.filter(polars.col("Family")==polars.col("Subfamily")).drop("Family")
             .rename({"Subfamily": "family"})
         )
         self.subfamily_table = (
-            t.filter(polars.col("Family")!=polars.col("Subfamily")).drop("Family")
+            t
+            .filter(
+                # those families with no subfamilies OR
+                (polars.col("Family").is_in(families_without_subfamilies.implode()))
+                # those where family != subfamily -> i.e. the specific subfamilies
+                | (polars.col("Family")!=polars.col("Subfamily"))
+            )
+            .drop("Family")
             .rename({"Subfamily": "family"})
         )
 
@@ -861,9 +872,25 @@ class SubstrateTables:
         table: polars.DataFrame,
         level: Literal["family", "subfamily"],
     ) -> polars.DataFrame:
+        """
+        Annotate the given table of CAZy HMM hits with substrates.
+        Annotate at either the 'family' or the 'subfamily' level.
+
+        Note:
+            Generally annotating at the subfamily level is preferred but it may not
+            annotate genes which could only be assinged a CAZy family (for example GH13)
+            but not a subfamily (like GH13_1)
+
+        Note:
+            Generally the most structured substrate annotations are those curated
+            by Ducarmon et al. namely 'function_at_destination_n' n=[1,2,3]
+        """
 
         if "family" not in table.columns:
             raise ValueError("Expecting input table to contain HMM 'family' column")
+
+        if table["family"].dtype != polars.Categorical("family"):
+            table = table.cast({"family": polars.Categorical("family")})
 
         if level == "family":
             substrates = self.family_table

@@ -162,8 +162,7 @@ class Test_CazyAnnotator(unittest.TestCase):
 
     def test_substrate_annotation(self):
         """
-        This test is here to demonstrate that silently dropping hmms without
-        thresholds is not a good design choice
+        This tests substrate annotation
         """
         annotator = CazyAnnotator(
             hmms=list(HMMLoader.read_hmms(hmmdb_path=self.hmm_file))
@@ -190,7 +189,7 @@ class Test_CazyAnnotator(unittest.TestCase):
                 level="subfamily",
             ).filter(polars.col("glycan_annotation").is_not_null())
 
-            self.assertEqual(annotated_results.height, 395)
+            self.assertEqual(annotated_results.height, 400)
 
         else:
             raise ValueError("Should have gotten results from the annotation!")
